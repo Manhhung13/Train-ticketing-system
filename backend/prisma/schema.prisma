@@ -1,0 +1,220 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum CarriageType {
+  SEATING
+  SLEEPER
+}
+
+enum SeatType {
+  STANDARD
+  VIP
+}
+
+enum JourneySeatStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  PAID
+  PAYMENT_FAILED
+  CANCELLED
+  EXPIRED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum TicketStatus {
+  VALID
+  CANCELLED
+}
+
+enum RefundStatus {
+  PENDING
+  COMPLETED
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique
+  password  String
+  name      String
+  phone     String
+  role      Role      @default(USER)
+  bookings  Booking[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Station {
+  id                 Int      @id @default(autoincrement())
+  code               String   @unique
+  name               String
+  city               String
+  sourceRoutes       Route[]  @relation("SourceStation")
+  destinationRoutes  Route[]  @relation("DestinationStation")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Route {
+  id                   Int       @id @default(autoincrement())
+  sourceStationId      Int
+  destinationStationId Int
+  distance             Float
+  estimatedDuration    Int       // in minutes
+  sourceStation        Station   @relation("SourceStation", fields: [sourceStationId], references: [id], onDelete: Cascade)
+  destinationStation   Station   @relation("DestinationStation", fields: [destinationStationId], references: [id], onDelete: Cascade)
+  journeys             Journey[]
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@unique([sourceStationId, destinationStationId])
+}
+
+model Train {
+  id        Int         @id @default(autoincrement())
+  code      String      @unique
+  name      String
+  status    String      @default("ACTIVE") // ACTIVE, MAINTENANCE
+  carriages Carriage[]
+  journeys  Journey[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+}
+
+model Carriage {
+  id         Int          @id @default(autoincrement())
+  trainId    Int
+  name       String
+  type       CarriageType @default(SEATING)
+  totalSeats Int
+  train      Train        @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  seats      Seat[]
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+}
+
+model Seat {
+  id            Int           @id @default(autoincrement())
+  carriageId    Int
+  seatNumber    String
+  type          SeatType      @default(STANDARD)
+  priceModifier Float         @default(1.0)
+  carriage      Carriage      @relation(fields: [carriageId], references: [id], onDelete: Cascade)
+  journeySeats  JourneySeat[]
+  tickets       Ticket[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@unique([carriageId, seatNumber])
+}
+
+model Journey {
+  id            Int           @id @default(autoincrement())
+  trainId       Int
+  routeId       Int
+  departureTime DateTime
+  arrivalTime   DateTime
+  basePrice     Float
+  train         Train         @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  route         Route         @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  journeySeats  JourneySeat[]
+  tickets       Ticket[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model JourneySeat {
+  id               Int               @id @default(autoincrement())
+  journeyId        Int
+  seatId           Int
+  status           JourneySeatStatus @default(AVAILABLE)
+  heldByBookingId  Int?
+  holdExpiresAt    DateTime?
+  journey          Journey           @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  seat             Seat              @relation(fields: [seatId], references: [id], onDelete: Cascade)
+  heldByBooking    Booking?          @relation("HeldSeats", fields: [heldByBookingId], references: [id], onDelete: SetNull)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@unique([journeyId, seatId])
+  @@index([heldByBookingId])
+}
+
+model Booking {
+  id           Int           @id @default(autoincrement())
+  bookingCode  String        @unique
+  userId       Int?
+  contactEmail String
+  contactPhone String
+  contactName  String
+  status       BookingStatus @default(PENDING_PAYMENT)
+  totalAmount  Float
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  heldSeats    JourneySeat[] @relation("HeldSeats")
+  tickets      Ticket[]
+  payments     Payment[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Ticket {
+  id             Int          @id @default(autoincrement())
+  ticketNumber   String       @unique
+  bookingId      Int
+  journeyId      Int
+  seatId         Int
+  passengerName  String
+  passengerIdCard String
+  price          Float
+  status         TicketStatus @default(VALID)
+  booking        Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  journey        Journey      @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  seat           Seat         @relation(fields: [seatId], references: [id], onDelete: Cascade)
+  refunds        Refund[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model Payment {
+  id            Int           @id @default(autoincrement())
+  bookingId     Int
+  amount        Float
+  status        PaymentStatus @default(PENDING)
+  transactionId String?       @unique
+  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model Refund {
+  id        Int          @id @default(autoincrement())
+  ticketId  Int
+  otpCode   String
+  status    RefundStatus @default(PENDING)
+  amount    Float
+  ticket    Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+}
